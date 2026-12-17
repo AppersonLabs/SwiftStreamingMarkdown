@@ -40,6 +40,9 @@ struct ParagraphView: UIViewRepresentable {
 
   func updateUIView(_ view: ParagraphUIView, context: Context) {
     if view.paragraphContents != contents || view.lineSpacing != lineSpacing {
+      context.coordinator.fit = nil
+      context.coordinator.lastContents = nil
+      context.coordinator.lastLineSpacing = nil
       let shouldAnimate = view.window != nil && config.shouldAnimateText // only animate when visible
       view.setParagraphContents(contents, lineSpacing: lineSpacing, animatedByWord: shouldAnimate)
     }
@@ -58,18 +61,20 @@ struct ParagraphView: UIViewRepresentable {
       return nil
     }
 
+    let isViewCurrent = uiView.paragraphContents.isEqual(to: contents) && uiView.lineSpacing == lineSpacing
+
     // Check if content or lineSpacing changed - if so, clear the cache
-    if contents != context.coordinator.lastContents || lineSpacing != context.coordinator.lastLineSpacing {
+    if context.coordinator.lastContents?.isEqual(to: contents) != true || lineSpacing != context.coordinator.lastLineSpacing {
       context.coordinator.fit = nil
-      context.coordinator.lastContents = contents
-      context.coordinator.lastLineSpacing = lineSpacing
+      context.coordinator.lastContents = isViewCurrent ? NSAttributedString(attributedString: contents) : nil
+      context.coordinator.lastLineSpacing = isViewCurrent ? lineSpacing : nil
     }
 
     // Round width to avoid cache misses from floating point precision issues
     let cacheKey = (width * 10).rounded() / 10 // Round to 1 decimal place
 
     // Check if we have a cached size for this width
-    if let fit = context.coordinator.fit, fit.width == cacheKey {
+    if isViewCurrent, let fit = context.coordinator.fit, fit.width == cacheKey {
       return fit.size
     }
 
@@ -78,14 +83,16 @@ struct ParagraphView: UIViewRepresentable {
     let size = uiView.sizeThatFits(targetSize)
     let calculatedSize = CGSize(width: size.width, height: size.height.rounded(.up))
 
-    context.coordinator.fit = (cacheKey, calculatedSize)
+    if isViewCurrent {
+      context.coordinator.fit = (cacheKey, calculatedSize)
+    }
 
     return calculatedSize
   }
 
   class Coordinator {
     var fit: (width: CGFloat, size: CGSize)?
-    var lastContents: NSMutableAttributedString?
+    var lastContents: NSAttributedString?
     var lastLineSpacing: CGFloat?
   }
 }

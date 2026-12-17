@@ -92,10 +92,24 @@ class ParagraphNSView: NSTextView {
   /// tracked width is `0`, which yields a zero height and collapses the paragraph. A
   /// standalone container whose width we set directly always measures correctly.
   func measureSize(fittingWidth width: CGFloat) -> CGSize {
-    guard let textStorage, textStorage.length > 0, width > 0, width.isFinite else {
+    guard let textStorage else {
       return .zero
     }
-    let measuringTextStorage = NSTextStorage(attributedString: textStorage)
+    return Self.measureSize(of: textStorage, fittingWidth: width)
+  }
+
+  /// Measures `attributedString` with optional `lineSpacing` inside a standalone layout stack.
+  /// Pure and independent of the view's `textStorage`, so `sizeThatFits` remains accurate even
+  /// when SwiftUI queries it before `updateNSView`.
+  static func measureSize(
+    of attributedString: NSAttributedString,
+    lineSpacing: CGFloat? = nil,
+    fittingWidth width: CGFloat
+  ) -> CGSize {
+    guard attributedString.length > 0, width > 0, width.isFinite else {
+      return .zero
+    }
+    let measuringTextStorage = NSTextStorage(attributedString: styledContents(attributedString, lineSpacing: lineSpacing))
     let measuringLayoutManager = NSLayoutManager()
     let measuringContainer = NSTextContainer(size: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude))
     measuringContainer.lineFragmentPadding = 0
@@ -128,12 +142,7 @@ class ParagraphNSView: NSTextView {
     self.lineSpacing = lineSpacing
 
     let oldLength = textStorage?.length ?? 0
-    let finalString: NSMutableAttributedString
-    if lineSpacing != nil {
-      finalString = applyLineSpacing(to: newContents, lineSpacing: lineSpacing)
-    } else {
-      finalString = newContents
-    }
+    let finalString = Self.styledContents(newContents, lineSpacing: lineSpacing)
 
     tearDownDisplayLink()
     invalidateCachedSize()
@@ -172,14 +181,15 @@ class ParagraphNSView: NSTextView {
 
   // MARK: - Line Spacing
 
-  private func applyLineSpacing(to attributedString: NSMutableAttributedString, lineSpacing: CGFloat?) -> NSMutableAttributedString {
-    let result = NSMutableAttributedString(attributedString: attributedString)
-    if let lineSpacing {
-      let paragraphStyle = NSMutableParagraphStyle()
-      paragraphStyle.lineSpacing = lineSpacing
-      paragraphStyle.alignment = .left
-      result.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: result.length))
+  static func styledContents(_ attributedString: NSAttributedString, lineSpacing: CGFloat?) -> NSAttributedString {
+    guard let lineSpacing else {
+      return attributedString
     }
+    let result = NSMutableAttributedString(attributedString: attributedString)
+    let paragraphStyle = NSMutableParagraphStyle()
+    paragraphStyle.lineSpacing = lineSpacing
+    paragraphStyle.alignment = .left
+    result.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: result.length))
     return result
   }
 

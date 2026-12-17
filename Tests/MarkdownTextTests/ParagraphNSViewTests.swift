@@ -90,5 +90,75 @@ struct ParagraphNSViewTests {
 
     #expect(view.measureSize(fittingWidth: 400) == .zero)
   }
+
+  /// Regression: SwiftUI may query `sizeThatFits` before calling `updateNSView`. Measuring
+  /// `nsView.textStorage` while keying the coordinator cache on `self.contents` caches the
+  /// previous shorter height under the new text, letting wrapped lines overflow onto the
+  /// view below.
+  @Test("Measuring before updateNSView returns the new contents' height and does not poison the cache")
+  func measuresNewContentsBeforeUpdateNSView() throws {
+    let font = NSFont.systemFont(ofSize: 13)
+    let short = NSMutableAttributedString(
+      string: "and text overflow. I'll stage only the spa",
+      attributes: [.font: font]
+    )
+    let long = NSMutableAttributedString(
+      string: "and text overflow. I'll stage only the spacing, thumbnail, and matching test changes, verify the commit against",
+      attributes: [.font: font]
+    )
+    let view = ParagraphNSView()
+    view.setParagraphContents(short, lineSpacing: 5, animatedByWord: false)
+    let coordinator = ParagraphView.Coordinator()
+    let width: CGFloat = 240
+
+    let shortSize = try #require(
+      ParagraphView(contents: short, lineSpacing: 5).fittedSize(for: ProposedViewSize(width: width, height: nil), coordinator: coordinator)
+    )
+    // Simulate SwiftUI querying the updated ParagraphView before updateNSView writes `long` into `view`.
+    let beforeUpdate = try #require(
+      ParagraphView(contents: long, lineSpacing: 5).fittedSize(for: ProposedViewSize(width: width, height: nil), coordinator: coordinator)
+    )
+    view.setParagraphContents(long, lineSpacing: 5, animatedByWord: false)
+    let afterUpdate = try #require(
+      ParagraphView(contents: long, lineSpacing: 5).fittedSize(for: ProposedViewSize(width: width, height: nil), coordinator: coordinator)
+    )
+
+    #expect(beforeUpdate.height > shortSize.height + 20)
+    #expect(beforeUpdate == view.measureSize(fittingWidth: width))
+    #expect(afterUpdate == beforeUpdate)
+  }
+
+  @Test("Unspecified width measurement before updateNSView uses the new contents")
+  func measuresUnspecifiedWidthBeforeUpdateNSView() throws {
+    let font = NSFont.systemFont(ofSize: 13)
+    let short = NSMutableAttributedString(string: "Hi", attributes: [.font: font])
+    let long = NSMutableAttributedString(string: "A much longer table cell string", attributes: [.font: font])
+    let coordinator = ParagraphView.Coordinator()
+
+    let shortSize = try #require(
+      ParagraphView(contents: short, lineSpacing: nil).fittedSize(for: .unspecified, coordinator: coordinator)
+    )
+    let longSize = try #require(
+      ParagraphView(contents: long, lineSpacing: nil).fittedSize(for: .unspecified, coordinator: coordinator)
+    )
+    #expect(longSize.width > shortSize.width + 50)
+  }
+
+  @Test("In-place mutation of contents does not hit a stale cached height")
+  func inPlaceMutationDoesNotHitStaleCache() throws {
+    let font = NSFont.systemFont(ofSize: 13)
+    let text = NSMutableAttributedString(string: "One line.", attributes: [.font: font])
+    let coordinator = ParagraphView.Coordinator()
+    let width: CGFloat = 200
+
+    let first = try #require(
+      ParagraphView(contents: text, lineSpacing: 5).fittedSize(for: ProposedViewSize(width: width, height: nil), coordinator: coordinator)
+    )
+    text.append(NSAttributedString(string: " " + String(repeating: "word ", count: 30), attributes: [.font: font]))
+    let second = try #require(
+      ParagraphView(contents: text, lineSpacing: 5).fittedSize(for: ProposedViewSize(width: width, height: nil), coordinator: coordinator)
+    )
+    #expect(second.height > first.height + 20)
+  }
 }
 #endif

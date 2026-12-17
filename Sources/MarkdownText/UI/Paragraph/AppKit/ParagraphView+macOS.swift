@@ -54,35 +54,41 @@ struct ParagraphView: NSViewRepresentable {
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: ParagraphNSView, context: Context) -> CGSize? {
+    fittedSize(for: proposal, coordinator: context.coordinator)
+  }
+
+  /// Measures `contents` directly rather than `nsView.textStorage` so querying `sizeThatFits`
+  /// before `updateNSView` cannot cache the previous text's height under the new contents.
+  func fittedSize(for proposal: ProposedViewSize, coordinator: Coordinator) -> CGSize? {
     if proposal.width == nil {
-      let size = nsView.textStorage?.size() ?? .zero
+      let size = ParagraphNSView.styledContents(contents, lineSpacing: lineSpacing).size()
       return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
     }
     guard let width = proposal.width, width > 0, width.isFinite else {
       return nil
     }
 
-    if contents != context.coordinator.lastContents || lineSpacing != context.coordinator.lastLineSpacing {
-      context.coordinator.fit = nil
-      context.coordinator.lastContents = contents
-      context.coordinator.lastLineSpacing = lineSpacing
+    if coordinator.lastContents?.isEqual(to: contents) != true || lineSpacing != coordinator.lastLineSpacing {
+      coordinator.fit = nil
+      coordinator.lastContents = NSAttributedString(attributedString: contents)
+      coordinator.lastLineSpacing = lineSpacing
     }
 
     let cacheKey = (width * 10).rounded() / 10
 
-    if let fit = context.coordinator.fit, fit.width == cacheKey {
+    if let fit = coordinator.fit, fit.width == cacheKey {
       return fit.size
     }
 
-    let calculatedSize = nsView.measureSize(fittingWidth: width)
+    let calculatedSize = ParagraphNSView.measureSize(of: contents, lineSpacing: lineSpacing, fittingWidth: width)
 
-    context.coordinator.fit = (cacheKey, calculatedSize)
+    coordinator.fit = (cacheKey, calculatedSize)
     return calculatedSize
   }
 
   class Coordinator {
     var fit: (width: CGFloat, size: CGSize)?
-    var lastContents: NSMutableAttributedString?
+    var lastContents: NSAttributedString?
     var lastLineSpacing: CGFloat?
   }
 }
